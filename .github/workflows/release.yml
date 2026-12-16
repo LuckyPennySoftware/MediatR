@@ -15,10 +15,17 @@ permissions:
 jobs:
   build:
     strategy:
-      matrix: 
-        os: [windows-2025]
+      matrix:
+        include:
+        # Only the x64 leg (matrix.os == windows-2025) signs and pushes packages, so they are published once.
+        - os: windows-2025
+          name: Windows
+          artifacts: artifacts
+        - os: windows-11-arm
+          name: Windows-arm64
+          artifacts: artifacts-Windows-arm64
       fail-fast: false
-    runs-on: windows-2025
+    runs-on: ${{ matrix.os }}
     steps:
     - name: Checkout
       uses: actions/checkout@v4
@@ -50,6 +57,7 @@ jobs:
         echo "Tag ${GITHUB_REF_NAME} is on ${branch}"
       shell: bash
     - name: Azure Login via OIDC
+      if: matrix.os == 'windows-2025'
       uses: azure/login@v2
       with:
         client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -72,7 +80,7 @@ jobs:
       uses: dorny/test-reporter@v1.9.1
       if: always()
       with:
-        name: Test Results (Windows)
+        name: Test Results (${{ matrix.name }})
         path: '**/TestResults/**/*.trx'
         reporter: dotnet-trx
     - name: Get package version
@@ -94,17 +102,20 @@ jobs:
           -ps "Lucky Penny Software LLC" `
           -nsb https://mediatr.io
     - name: Sign packages
+      if: matrix.os == 'windows-2025'
       run: |-
         foreach ($f in Get-ChildItem "./artifacts" -Filter "*.nupkg") {
           NuGetKeyVaultSignTool sign $f.FullName --file-digest sha256 --timestamp-rfc3161 http://timestamp.digicert.com --azure-key-vault-managed-identity --azure-key-vault-url ${{ secrets.AZURE_KEYVAULT_URI }} --azure-key-vault-certificate ${{ secrets.CODESIGN_CERT_NAME }}
         }
     - name: Push to MyGet
+      if: matrix.os == 'windows-2025'
       env:
         NUGET_URL: https://f.feedz.io/lucky-penny-software/mediatr/nuget/index.json
         NUGET_API_KEY: ${{ secrets.FEEDZIO_ACCESS_TOKEN }}
       run: ./Push.ps1
       shell: pwsh
     - name: NuGet login
+      if: matrix.os == 'windows-2025'
       # Exchanges the workflow's OIDC token for a temporary API key, valid for one hour.
       # Requires a trusted publishing policy on nuget.org for this repository and release.yml.
       uses: NuGet/login@v1
@@ -112,12 +123,14 @@ jobs:
       with:
         user: ${{ secrets.NUGET_USER }}
     - name: Push to NuGet
+      if: matrix.os == 'windows-2025'
       env:
         NUGET_URL: https://api.nuget.org/v3/index.json
         NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
       run: ./Push.ps1
       shell: pwsh
     - name: Attach assets to GitHub Release
+      if: matrix.os == 'windows-2025'
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
@@ -131,5 +144,5 @@ jobs:
     - name: Artifacts
       uses: actions/upload-artifact@v4
       with:
-        name: artifacts
+        name: ${{ matrix.artifacts }}
         path: artifacts/**/*

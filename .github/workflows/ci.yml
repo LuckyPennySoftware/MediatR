@@ -21,7 +21,18 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+        # Only the x64 leg (matrix.os == windows-latest) pushes packages, so they are published once.
+        - os: windows-latest
+          name: Windows
+          artifacts: artifacts
+        - os: windows-11-arm
+          name: Windows-arm64
+          artifacts: artifacts-Windows-arm64
+      fail-fast: false
+    runs-on: ${{ matrix.os }}
     steps:
     - name: Checkout
       uses: actions/checkout@v4.2.0
@@ -46,7 +57,7 @@ jobs:
       uses: actions/upload-artifact@v4
       if: success() || failure()
       with:
-        name: test-results-Windows
+        name: test-results-${{ matrix.name }}
         path: '**/TestResults/**/*.trx'
         if-no-files-found: ignore
     - name: Get package version
@@ -68,7 +79,7 @@ jobs:
           -ps "Lucky Penny Software LLC" `
           -nsb https://mediatr.io
     - name: Push to MyGet
-      if: github.ref == 'refs/heads/main'
+      if: github.ref == 'refs/heads/main' && matrix.os == 'windows-latest'
       env:
         NUGET_URL: https://f.feedz.io/lucky-penny-software/mediatr/nuget/index.json
         NUGET_API_KEY: ${{ secrets.FEEDZIO_ACCESS_TOKEN }}
@@ -77,5 +88,5 @@ jobs:
     - name: Artifacts
       uses: actions/upload-artifact@v4
       with:
-        name: artifacts
+        name: ${{ matrix.artifacts }}
         path: artifacts/**/*
